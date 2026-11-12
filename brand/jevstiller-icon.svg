@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Jevstiller</title>
-  <rect width="64" height="64" rx="14" fill="#137572"/>
-  <g transform="translate(32 32) scale(0.78) translate(-32 -33)">
-    <path fill="#fff" fill-rule="evenodd" d="M32 4 C24 18 12 30 12 42 A20 20 0 0 0 52 42 C52 30 40 18 32 4 Z M32 25 C28.5 31.5 23 36.5 23 42 A9 9 0 0 0 41 42 C41 36.5 35.5 31.5 32 25 Z"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Jevstiller</title><rect width="64" height="64" fill="#137572" rx="14"/><g><path fill="#fff" fill-rule="evenodd" d="M32 4 C24 18 12 30 12 42 A20 20 0 0 0 52 42 C52 30 40 18 32 4 Z M32 25 C28.5 31.5 23 36.5 23 42 A9 9 0 0 0 41 42 C41 36.5 35.5 31.5 32 25 Z" transform="translate(32 32) scale(0.78) translate(-32 -33)"/></g></svg>
