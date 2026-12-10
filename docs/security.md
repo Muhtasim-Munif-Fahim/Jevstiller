@@ -60,7 +60,7 @@ By default anyone who can reach the port can use it, with their own Jev key. Res
 An empty token, token file or access-control variable stops startup rather than switching the control off, and the startup log names the controls in effect.
 
 Always enforced, for every path:
-- a body limit (`max_body_mb`, 4 MiB), checked on the declared length and while streaming. `POST /v1/systemone` with Jev's images header may send up to `max_image_body_mb` (32 MiB, Jev's own limit), and at most `max_large_bodies` (16) bodies above 4 MiB are held at once (more get 503);
+- a body limit (`max_body_mb`, 4 MiB), checked on the declared length and while streaming. `POST /v1/systemone` with Jev's images header may send up to `max_image_body_mb` (32 MiB, Jev's own limit), and at most `max_large_bodies` (16) bodies above 4 MiB are held at once (more get 503). A zstd-compressed body is decoded only up to the limit it was held under (4 MiB, or the image limit when the compressed body is itself above 4 MiB), one frame, with a window of at most 8 MiB; anything else goes to Jev unread;
 - no `.`/`..` path segments, and no control characters or encoded `?`/`#` in the path; forwarded paths must stay under the `upstream` URL's path;
 - at most `max_questions` (32) distinct questions routed per request;
 - task caps (`max_tasks` 10,000, `max_tasks_per_tenant` 1,000).
@@ -201,7 +201,7 @@ Also fixed: a caller's `Accept-Encoding: br`/`zstd` could corrupt a relayed body
 
 **Open hardening items (new):**
 - The calibration split and audit draws are seeded from public values (the config seed and the task version) and restart with each engine load, so they can be predicted. Whether an attacker in a shared task can use that to choose which of their inputs land in calibration was not measured: the reviewer was cut short.
-- `nan`/`inf` are accepted in a few numeric settings (`max_encoder_wait_ms`, `admit_window_s`, `max_body_mb`, `upstream_timeout_s`). (Fixed since 0.6.0: every float setting must be finite.)
+- `nan`/`inf` are accepted in a few numeric settings (`max_encoder_wait_ms`, `admit_window_s`, `max_body_mb`, `upstream_timeout_s`). (Fixed after 0.6.0: every float setting must be finite.)
 - Release: the GitHub-release job doesn't re-check the artifacts' hashes; the Docker build's `cache-from` and the base image and encoder model aren't pinned by digest; no Dependabot entry for pip.
 - `uvicorn`/`h11` accept a request with both `Content-Length` and `Transfer-Encoding` and keep the connection: not reproduced as smuggling, but a reverse proxy in front normalises it.
 
@@ -233,6 +233,6 @@ Also fixed: the image encoder is closed on shutdown.
 - Finding 9 has no direct fix: one caller can still supply all of a new task's calibration rows. Detecting rows whose embeddings match but whose full-text hashes and labels differ, or capping one caller's share of calibration, would be the next step. Until then, a task's first callers decide how well its bound describes later traffic (in shared tenancy, the bound covers the combined traffic: run 3's item).
 - `json.loads` of bodies up to 4 MiB runs on the event loop before the key check (~145 ms per 4 MiB). Standard for ASGI apps, and bounded by the body limit; a reverse proxy doesn't help with it.
 - The engine LRU is shared by all tenants: another tenant's questions can still make a task reload often (now without effect on its audit, at ~4 ms of CPU per reload).
-- After a restart without `images`, the admin API returns 500 for image tasks (a trusted caller; no state is changed).
-- `HF_HUB_OFFLINE` in the Dockerfile follows `PRELOAD_ENCODER` only, not `PRELOAD_IMAGES`; Hub downloads aren't pinned to a revision.
+- After a restart without `images`, the admin API returns 500 for image tasks (a trusted caller; no state is changed). Fixed in 0.6.1: such a task is listed with the reason it can't load, and the calls that would load it answer 409.
+- `HF_HUB_OFFLINE` in the Dockerfile follows `PRELOAD_ENCODER` only, not `PRELOAD_IMAGES`; Hub downloads aren't pinned to a revision. The first half is fixed in 0.6.1: an image with a model baked in is offline, a model it runs with but lacks stops it at start saying so, and `PRELOAD_IMAGES` needs `PRELOAD_ENCODER` (deploy.md, "Models and the network"). Downloads are still not pinned to a revision.
 - The `pillow`, `torch` and `transformers` floors in `pyproject.toml` allow versions with published advisories (none reachable through the image path as far as the audit found).

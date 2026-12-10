@@ -135,3 +135,12 @@ def test_non_finite_float_from_cli_is_rejected(name, bad):
 def test_finite_floats_still_load():
     s = load(cli={"max_body_mb": 8.0, "upstream_timeout_s": 2.5}, environ={"JEVSTILLER_ADMIT_WINDOW_S": "60"})
     assert (s.max_body_mb, s.upstream_timeout_s, s.admit_window_s) == (8.0, 2.5, 60.0)
+
+
+@pytest.mark.parametrize("name", ("drift_margin", "confidence", "audit_rate", "calib_fraction"))
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf"])
+def test_non_finite_engine_float_from_file_is_rejected(tmp_path, name, bad):
+    p = tmp_path / "j.toml"
+    p.write_text(f"[engine]\n{name} = {bad}\n")
+    with pytest.raises(ValueError, match=rf"\[engine\]: {name} must be a finite number"):
+        load(p, environ={})

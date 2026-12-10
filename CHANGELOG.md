@@ -4,6 +4,22 @@
 
 - Settings: `validate()` now refuses `nan`, `inf` and `-inf` in every numeric (float) setting, naming the setting, whether it comes from the config file, the environment or a flag. `nan` passed the `< 0` checks, so `max_encoder_wait_ms`, `admit_window_s`, `max_body_mb` and `upstream_timeout_s` accepted it (security audit run 4 open hardening item).
 
+## 0.6.1 — 2026-11-30
+
+Requests that `typesafe-sdk` 0.7.5 and later compress (bodies of 1 KiB or more) are now learned: the proxy forwarded them unread, so their tasks never answered locally. Also the two items the fifth security audit left open: tasks about images after a restart without images, and one rule for models and the network in the Docker image.
+
+- **Compressed requests are learned.** `typesafe-sdk` 0.7.5 and later send request bodies of 1 KiB or more with `Content-Encoding: zstd` (always on Python 3.14, and with the SDK's `zstd` extra before). The proxy read every body as JSON, so these requests were forwarded as `not_understood`: Jev answered them, but their tasks never learned and nothing was answered locally. Callers with short requests, an older SDK, or Python 3.13 and earlier without the extra were not affected. This affects every earlier release.
+  - The proxy now decodes a zstd body and reads that. Jev still gets the caller's bytes, compressed as they were sent. Image requests (multipart bodies) are read the same way.
+  - A body is decoded only up to the size it could have had uncompressed: `max_body_mb`, or `max_image_body_mb` for an image request whose compressed body is itself above `max_body_mb`. So a small body can't expand into a large one.
+  - Anything else compressed goes to Jev unread, counted as `jevstiller_unrouted_total{reason="content_encoding"}`: another coding, more than one frame, bytes after the frame, a frame that needs a window above 8 MiB (zstd's levels 20 to 22), or a body that decodes to more than the limit.
+  - New dependency on Python 3.13 and earlier: `backports-zstd` (zstd is in the standard library from 3.14).
+  - `uv.lock` and the image move to `typesafe-sdk` 0.7.5, so the tests run the SDK that compresses. Tests in `tests/test_request_encoding.py`.
+- **Admin API: tasks about images after a restart without images.** The calls that load a task (`status`, `versions`, `train`, `promote`, `rollback`) answered 500 for a task about images once the server had restarted with images off, or without `jevstiller[images]`. They now answer 409 with the reason. `admin tasks` lists each task's `modality`, and why it can't load (`unavailable`); the status page shows "images off". The task's settings can still be changed, and it can be deleted. Open item of security audit run 5; tests in `tests/test_audit_run5.py`.
+- **Docker: one rule for models and the network.** An image with a model baked in never contacts the Hugging Face Hub, so every model it runs with must be baked in (docs/deploy.md, "Models and the network", which also covers hosts that can reach only Jev). `HF_HUB_OFFLINE` followed `PRELOAD_ENCODER` alone (open item of security audit run 5):
+  - A model the server is set to use but can't have (not in the cache, with `HF_HUB_OFFLINE` set or the Hub out of reach) now stops it at start with a message that names the model and the build argument that bakes it in, instead of the hub library's "check your connection" traceback: another text encoder, or images with an image encoder that isn't baked in. This applies to pip installs too. So does an image encoder that can't run on the host (no ONNX export, no CUDA), which raised a traceback. Images on an image without Pillow already stopped with what to install; that message now names the build arguments too.
+  - `PRELOAD_IMAGES` without `PRELOAD_ENCODER` stops the build. Such an image couldn't start: it ran online, and the runtime user couldn't write the text encoder it downloaded into `/models` (a `PermissionError` traceback).
+  - `deploy/smoke_test.py` reads what an image has baked in and checks each case: ready with no network with each model it has, and a clear stop for one it lacks. CI also builds and checks the image with the image encoder baked in. The mock Jev is passed as source rather than mounted, so the test runs against any Docker daemon.
+
 ## 0.6.0 — 2026-10-31
 
 Questions about images can now be learned and answered locally (experimental, off by default). Also fixes from the fifth security audit, several of which affect earlier releases, and text encoders that handle 1.9–3× as many texts a second under load.

@@ -196,7 +196,7 @@ Environment variables use the setting's name in upper case: `JEVSTILLER_PORT`, `
 | `access_token` / `access_token_file` | none | `--access-token`, `--access-token-file` | Callers must send `x-jevstiller-token`. Never forwarded. |
 | `allow_networks` | `[]` (all) | `--allow-network` (repeat) | Client CIDRs allowed to use the proxy. |
 | `trust_forwarded_for` | `[]` | `--trust-forwarded-for` (repeat) | Proxies whose `X-Forwarded-For` is trusted for `allow_networks`: addresses or networks without host bits (`10.0.0.5`, `10.0.0.0/24`; `10.0.0.5/24` is an error, since uvicorn would silently ignore it). Empty: the TCP peer is used. |
-| `max_body_mb` | `4.0` | `--max-body-mb` | Larger bodies get 413 (declared or streamed), except image requests (next). |
+| `max_body_mb` | `4.0` | `--max-body-mb` | Larger bodies get 413 (declared or streamed), except image requests (next). A zstd-compressed body that decodes to more is forwarded to Jev unread. |
 | `max_image_body_mb` | `32.0` | | Body limit for `POST /v1/systemone` with Jev's `TypeSafe-Danger-Zone-Images: true` header: Jev's own limit. With `[encoder] images` unset these requests are forwarded and never parsed; with it set, they are read only for a key Jev has accepted, at most two at a time. Finite, > 0. |
 | `max_large_bodies` | `16` | | Image requests with a body above `max_body_mb` held at once (each is in memory until its response is sent), counted once more than `max_body_mb` has arrived; more → 503 `retry-after: 1`. At least 1. |
 | `body_timeout_s` | `120` | | A request body must arrive within this many seconds of the request; slower ones get 408 (a client that sends headers and then stalls can't hold a connection or a large-body slot). `0`: no limit. Finite, ≥ 0. |
@@ -227,10 +227,10 @@ Environment variables use the setting's name in upper case: `JEVSTILLER_PORT`, `
 
 | Key | Default | Flag | Meaning |
 |---|---|---|---|
-| `spec` | `small` | `--encoder` | `small` / `base` / `large` (bge, ONNX or torch), `hash`, `onnx:<repo>`, `torch:<model>`. The Docker image bakes in `small`. |
+| `spec` | `small` | `--encoder` | `small` / `base` / `large` (bge, ONNX or torch), `hash`, `onnx:<repo>`, `torch:<model>`. The Docker image bakes in `small`; another needs `--build-arg PRELOAD_ENCODER` ([deploy](deploy.md)). |
 | `backend` | `auto` | `--backend` | `onnx` / `torch` |
 | `device` | `auto` | `--device` | `cpu` / `cuda` |
-| `images` | none | `--images` | Learn questions about images (Jev 1.14, experimental, as Jev's images are). `auto`: SigLIP so400m on a GPU (PyTorch, ~33 ms an image on an RTX 3090), SigLIP B/16 elsewhere (ONNX, ~130 ms on 4 CPU cores), the way text picks PyTorch on a GPU. Or a name: `siglip-so400m` (the best overall), `siglip-384`, `siglip-large`, `siglip`, `clip`; or `onnx:<repo>`. `backend` and `device` apply to it as to text. Needs `pip install "jevstiller[images]"`, plus `jevstiller[gpu]` for PyTorch. The model downloads on first start (so400m: 3.5 GB; `siglip`'s ONNX: 372 MB). Unset: requests with images are forwarded, as before. Which model does what: [coverage](coverage.md). |
+| `images` | none | `--images` | Learn questions about images (Jev 1.14, experimental, as Jev's images are). `auto`: SigLIP so400m on a GPU (PyTorch, ~33 ms an image on an RTX 3090), SigLIP B/16 elsewhere (ONNX, ~130 ms on 4 CPU cores), the way text picks PyTorch on a GPU. Or a name: `siglip-so400m` (the best overall), `siglip-384`, `siglip-large`, `siglip`, `clip`; or `onnx:<repo>`. `backend` and `device` apply to it as to text. Needs `pip install "jevstiller[images]"`, plus `jevstiller[gpu]` for PyTorch. The model downloads on first start (so400m: 3.5 GB; `siglip`'s ONNX: 372 MB); the Docker image needs it baked in (`--build-arg PRELOAD_IMAGES`, [deploy](deploy.md)). Unset: requests with images are forwarded, as before, and tasks about images are kept, unloaded. Which model does what: [coverage](coverage.md). |
 
 ### [engine] and [tasks]
 

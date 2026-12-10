@@ -31,7 +31,7 @@ Details:
 Enable it with `admin_token_file` (or `JEVSTILLER_ADMIN_TOKEN`). The CLI reads the token from `--token-file`, `--token` or `JEVSTILLER_ADMIN_TOKEN`, and the URL from `--url` or `JEVSTILLER_ADMIN_URL`. Without them it uses the server's own settings (the same config file and `JEVSTILLER_*` variables), so next to the server no flags are needed: `docker exec jevstiller jevstiller admin tasks`. The server's own token is used only when no URL is given: with `--url` or `JEVSTILLER_ADMIN_URL`, pass that server's token too.
 
 ```bash
-jevstiller admin tasks                       # every task: key, tenant, model, classes, target, floor, mode, last seen
+jevstiller admin tasks                       # every task: key, tenant, model, classes, modality, target, floor, mode, last seen
 jevstiller admin tasks <tenant>              # one tenant's tasks
 jevstiller admin status <key>                # the status report (below); --json for the raw data
 jevstiller admin versions <key>              # student versions and their states
@@ -48,6 +48,8 @@ jevstiller admin stats
 ```
 
 The same endpoints over HTTP are listed in `jevstiller/_admin.py` (`/jevstiller/v1/...`, `Authorization: Bearer <admin token>`).
+
+A task about images can't load on a server with images off (after a restart without `images`, or without `jevstiller[images]`). `admin tasks` lists it with the reason in `unavailable`, `status`, `versions`, `train`, `promote` and `rollback` answer 409 with it, and the status page shows it as "images off". Its requests go to Jev meanwhile. Its settings can still be changed, and `delete` removes it.
 
 ### Reading a status report
 
@@ -80,7 +82,7 @@ Agreement is with Jev, not accuracy.
 | `jevstiller_questions_total{outcome}` | Questions answered locally, or why they went to Jev (`co_deferred`, `key_unverified`, `not_admitted`, `unsupported`, …) |
 | `jevstiller_upstream_responses_total{status}` | Jev's `2xx` / `4xx` / `5xx`, or the proxy's own: `timeout` (504), `unreachable` / `error` (502), `invalid_url` (400), `backoff` (429 during `retry-after`), `overload` (503). `retried` counts the one retry of a connection Jev had just closed. |
 | `jevstiller_upstream_duration_seconds` | Jev latency as seen by the proxy |
-| `jevstiller_unrouted_total{reason}` | `/v1/systemone` requests forwarded without routing or recording: `images` (Jev 1.14 requests with images, when `[encoder] images` is unset), `image_scope` (with it set: outside what is learned, e.g. several images), `image_invalid` (breaks one of Jev's image rules: Jev refuses it too), `image_unreadable`, `key_unverified` (an image request from a key Jev hasn't accepted yet: forwarded unread, and Jev's answer accepts the key), `not_understood`, `no_choice`, `too_many_questions`, `overloaded` (also: more than two image requests being read at once), `proxy_error` |
+| `jevstiller_unrouted_total{reason}` | `/v1/systemone` requests forwarded without routing or recording: `images` (Jev 1.14 requests with images, when `[encoder] images` is unset), `image_scope` (with it set: outside what is learned, e.g. several images), `image_invalid` (breaks one of Jev's image rules: Jev refuses it too), `image_unreadable`, `key_unverified` (an image request from a key Jev hasn't accepted yet: forwarded unread, and Jev's answer accepts the key), `content_encoding` (a compressed body the proxy doesn't read: anything but one zstd frame within the body limit), `not_understood`, `no_choice`, `too_many_questions`, `overloaded` (also: more than two image requests being read at once), `proxy_error` |
 | `jevstiller_rejected_total{reason}` | Refused by the proxy: `network`, `token`, `duplicate_auth`, `path`, `body`, `large_bodies` (503: more than `max_large_bodies` image requests above `max_body_mb` at once), `body_timeout` (408: the body didn't arrive within `body_timeout_s`) |
 | `jevstiller_tasks`, `jevstiller_tasks_loaded`, `jevstiller_student_memory_bytes` | Task counts and memory |
 | `jevstiller_training_jobs{state}` | `running` / `queued` |
@@ -102,7 +104,7 @@ Useful alerts:
 
 ## Logs
 
-With `log_format = "json"` there is one JSON object per line. Each `/v1/systemone` request produces an access-log line (`logger: jevstiller.access`) with these fields: `source`, `status`, `request_id`, `latency_ms`, `questions`, `tenant`, `tasks` (keys), `reasons` (counts), and `reason` when the request was forwarded without routing (`not_understood`, `images`, `no_choice`, `too_many_questions`, `overloaded`, `proxy_error`). The line never contains an API key or request text.
+With `log_format = "json"` there is one JSON object per line. Each `/v1/systemone` request produces an access-log line (`logger: jevstiller.access`) with these fields: `source`, `status`, `request_id`, `latency_ms`, `questions`, `tenant`, `tasks` (keys), `reasons` (counts), and `reason` when the request was forwarded without routing (`not_understood`, `content_encoding`, `images`, `no_choice`, `too_many_questions`, `overloaded`, `proxy_error`). The line never contains an API key or request text.
 
 Events worth watching (logger `jevstiller`):
 
@@ -130,6 +132,9 @@ Events worth watching (logger `jevstiller`):
 | Nothing is answered locally | Tasks not admitted yet (`admit_after`), the first student still collecting (`status` shows what it waits for), most classes still below `min_samples_per_class` (a question with many classes needs about 62 requests per class), or the caller's key not yet accepted | `jevstiller admin tasks` / `status <key>`; wait, or lower `admit_after` (`[manager]`) or `min_train_samples` / `min_samples_per_class` (`[engine]`) |
 | A task stopped answering locally | Fallback: audit agreement confidently below target, or Jev's model changed | `status <key>` events; it retrains by itself on answers from the fallback on (`since_id`), usually within a few thousand requests. `mode <key> teacher_only` to hold it while you investigate. `mode <key> auto` ends a fallback by hand (serving the old student again). |
 | "classes below N … blocking" | Rare classes with `rare_classes = "wait"`, or fewer than two classes with enough samples yet | Wait, or use the default, `rare_classes = "defer"` (`[engine]`) |
+| Nothing is answered locally, and `jevstiller_unrouted_total{reason="content_encoding"}` grows | Callers compress request bodies in a way the proxy doesn't read: a coding other than zstd, or a zstd body that decodes to more than `max_body_mb` | Send zstd (the SDK's default from 0.7.5) or no compression (`TypeSafeClient(compression=False)`), or raise `max_body_mb` |
+| `admin status <key>` answers 409, "images are off on this server" | A task about images, on a server restarted with images off | Turn images on again with the same encoder to use it (another encoder makes it learn again), or `admin delete <key>` |
+| The server stops at start: "… isn't in the local model cache, and HF_HUB_OFFLINE is set" | It is set to use a model that isn't baked into the image (another text encoder, or images) | Build it in with the build argument the message names ([deploy](deploy.md), "Models and the network") |
 | Callers get 401 from the proxy | `access_token` set and the caller doesn't send `x-jevstiller-token` | Add the header in the SDK: `TypeSafeClient(headers={"x-jevstiller-token": ...})` |
 | Callers get 403 | Client network not in `allow_networks` | Add the CIDR, or `trust_forwarded_for` for a reverse proxy |
 | Callers get 413 | Body larger than `max_body_mb` | Raise it (Jev's own limit is ~64k tokens) |
